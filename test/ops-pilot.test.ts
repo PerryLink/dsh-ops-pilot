@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { OpsPilotEngine } from '../src/core.ts'
+import { OpsPilotEngine } from '../lib/core.js'
 import {
   assertNamespaceAllowed,
   assertReadOnlySshCommand,
   assertSafeGuardedExec,
   resolveDockerEndpoint,
-} from '../src/guards.ts'
-import { apply } from '../src/index.ts'
+} from '../lib/guards.js'
+import { apply } from '../lib/index.js'
 
 test('Windows Docker uses Named Pipe and SSH blocks pipe/redirect write bypasses', () => {
   assert.equal(resolveDockerEndpoint('win32'), '//./pipe/docker_engine')
@@ -29,12 +29,12 @@ test('K8s namespace allowlist and log masking/caps work', () => {
 
 test('readOnly registers 6 tools, hides ops_exec_guarded, and blocks tools/pre-execute', async () => {
   const registered: Array<{ name: string }> = []
-  let hook: ((p: { toolName?: string }) => void) | undefined
+  let hook: ((exec: { name: string; arguments?: unknown }, next: () => Promise<{ kind: 'allow' }>) => unknown) | undefined
   await apply({
     tools: { register: (t: { name: string }) => registered.push(t) },
-    on: (ev: string, fn: (p: { toolName?: string }) => void) => { if (ev === 'tools/pre-execute') hook = fn },
+    on: (ev: string, fn: (...args: any[]) => unknown) => { if (ev === 'tools/pre-execute') hook = fn as typeof hook },
   } as never)
   assert.equal(registered.length, 6)
   assert.ok(!registered.some((t) => t.name === 'ops_exec_guarded'))
-  assert.throws(() => hook?.({ toolName: 'ops_exec_guarded' }), /E_OPS_PREEXEC_BLOCKED/)
+  await assert.rejects(async () => await hook?.({ name: 'ops_exec_guarded', arguments: {} }, async () => ({ kind: 'allow' as const })), /E_OPS_PREEXEC_BLOCKED/)
 })
