@@ -1,0 +1,10 @@
+- insert:
+    - id: perrylink-ops-pilot
+      name: 'dsh-ops-pilot'
+      config:
+        enabled: true
+        readOnly: true
+        allowedNamespaces:
+          - default
+        maxLogLines: 200
+        maxSummaryBytes: 8192

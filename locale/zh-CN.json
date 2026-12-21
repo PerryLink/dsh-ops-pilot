@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "容器 / K8s / SSH 受控运维诊断",
+    "description": "支持 Windows Docker 命名管道、K8s 命名空间白名单、日志脱敏双上限与三层只读防绕过的 SRE 诊断助手。"
+  }
+}

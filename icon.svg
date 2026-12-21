@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="PerryLink Ops Pilot">
+  <rect width="128" height="128" rx="28" fill="#0b1020"/>
+  <rect x="10" y="10" width="108" height="108" rx="22" fill="#141b30" stroke="#0ea5e9" stroke-width="3"/>
+  <rect x="24" y="32" width="80" height="64" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="3"/>
+  <path d="M36 52l14 12-14 12M56 76h28" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

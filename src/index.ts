@@ -1,0 +1,103 @@
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { Context } from '@deepseek-ai/cordis'
+import {
+  DEFAULT_OPS_PILOT_CONFIG,
+  OpsPilotError,
+  type ApprovalGate,
+  type MaskScanner,
+  type OpsPilotConfig,
+} from './contracts.js'
+import { OpsPilotEngine } from './core.js'
+import { capAndMaskLogs } from './guards.js'
+
+export * from './contracts.js'
+export * from './core.js'
+export * from './guards.js'
+
+export const name = 'dsh-ops-pilot'
+export const inject = {
+  required: ['tools'] as const,
+  optional: ['perrylinkSecret', 'dshMask', 'approval'] as const,
+}
+
+export interface OpsPilotContext extends Context {
+  effect?: (fn: () => (() => void) | void) => void
+  on?: (event: string, listener: (payload: { toolName?: string }) => void) => void
+  approval?: ApprovalGate
+  dshMask?: MaskScanner
+}
+
+const text = (v: string) => [{ type: 'text' as const, text: capAndMaskLogs([v], 200, 8192) }]
+
+export function createTools(engine: OpsPilotEngine, config: OpsPilotConfig, approval?: ApprovalGate) {
+  const listTargets = defineTool({
+    name: 'ops_list_targets',
+    description: 'List Docker, Kubernetes, and SSH targets with Windows Named Pipe auto-detection.',
+    parameters: {},
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { targets: unknown[] }) => text(`${v.targets.length} target(s).`) },
+    async execute() { return { targets: engine.listTargets() } },
+  })
+  const inspectContainer = defineTool({
+    name: 'ops_inspect_container',
+    description: 'Read-only container metadata inspection.',
+    parameters: { containerId: { type: 'string', required: true } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { containerId: string }) => text(`Inspected ${v.containerId}`) },
+    async execute(args) { return engine.inspectContainer(args.containerId) },
+  })
+  const tailLogs = defineTool({
+    name: 'ops_tail_logs',
+    description: 'Tail container logs with line/byte caps and automatic secret masking.',
+    parameters: { containerId: { type: 'string', required: true } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { output: string }) => text(v.output) },
+    async execute(args) { return engine.tailLogs(args.containerId) },
+  })
+  const k8sGet = defineTool({
+    name: 'ops_k8s_get',
+    description: 'Read-only Kubernetes resource get restricted to allowedNamespaces.',
+    parameters: { namespace: { type: 'string', required: true }, resource: { type: 'string', required: true } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { namespace: string; resource: string }) => text(`k8s get ${v.resource} -n ${v.namespace}`) },
+    async execute(args) { return engine.k8sGet(args.namespace, args.resource) },
+  })
+  const k8sEvents = defineTool({
+    name: 'ops_k8s_events',
+    description: 'Read-only Kubernetes namespace events restricted to allowedNamespaces.',
+    parameters: { namespace: { type: 'string', required: true } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { namespace: string }) => text(`k8s events -n ${v.namespace}`) },
+    async execute(args) { return engine.k8sEvents(args.namespace) },
+  })
+  const sshReadOnly = defineTool({
+    name: 'ops_ssh_readonly',
+    description: 'Run a single allowlisted read-only diagnostic command over SSH (pipes/redirects blocked).',
+    parameters: { targetId: { type: 'string', required: true }, command: { type: 'string', required: true } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { command: string }) => text(`SSH ro: ${v.command}`) },
+    async execute(args) { return engine.sshReadOnly(args.targetId, args.command) },
+  })
+  const execGuarded = defineTool({
+    name: 'ops_exec_guarded',
+    description: 'Optional guarded ops execution (hidden in readOnly mode; requires Fail-Closed ctx.approval).',
+    parameters: { targetId: { type: 'string', required: true }, command: { type: 'string', required: true } },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { targetId: string }) => text(`Executed on ${v.targetId}`) },
+    async execute(args) { return engine.execGuarded(args.targetId, args.command, approval) },
+  })
+
+  return config.readOnly
+    ? [listTargets, inspectContainer, tailLogs, k8sGet, k8sEvents, sshReadOnly]
+    : [listTargets, inspectContainer, tailLogs, k8sGet, k8sEvents, sshReadOnly, execGuarded]
+}
+
+export async function apply(ctx: OpsPilotContext, rawConfig: Partial<OpsPilotConfig> = {}): Promise<OpsPilotEngine> {
+  const config: OpsPilotConfig = { ...DEFAULT_OPS_PILOT_CONFIG, ...rawConfig }
+  const engine = new OpsPilotEngine(config, ctx.dshMask)
+  if (!config.enabled) return engine
+
+  ctx.on?.('tools/pre-execute', (payload) => {
+    if (payload.toolName === 'ops_exec_guarded' && config.readOnly) {
+      throw new OpsPilotError('E_OPS_PREEXEC_BLOCKED', 'tools/pre-execute blocked ops_exec_guarded in readOnly mode')
+    }
+  })
+
+  const registerAll = () => { for (const tool of createTools(engine, config, ctx.approval)) ctx.tools.register(tool) }
+  if (typeof ctx.effect === 'function') ctx.effect(() => { registerAll() })
+  else registerAll()
+  return engine
+}
