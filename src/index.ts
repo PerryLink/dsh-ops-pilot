@@ -27,10 +27,7 @@ function defineTool<S extends ParameterSchemaSpec, R>(options: {
 }
 
 export const name = 'dsh-ops-pilot'
-export const inject = {
-  required: ['tools'] as const,
-  optional: ['perrylinkSecret', 'dshMask', 'approval'] as const,
-}
+export const inject = ['tools'] as const
 
 export interface OpsPilotContext extends Context {
   approval?: ApprovalGate
@@ -95,10 +92,10 @@ export function createTools(engine: OpsPilotEngine, config: OpsPilotConfig, appr
     : [listTargets, inspectContainer, tailLogs, k8sGet, k8sEvents, sshReadOnly, execGuarded]
 }
 
-export async function apply(ctx: OpsPilotContext, rawConfig: Partial<OpsPilotConfig> = {}): Promise<OpsPilotEngine> {
+export async function apply(ctx: OpsPilotContext, rawConfig: Partial<OpsPilotConfig> = {}): Promise<void> {
   const config: OpsPilotConfig = { ...DEFAULT_OPS_PILOT_CONFIG, ...rawConfig }
-  const engine = new OpsPilotEngine(config, ctx.dshMask)
-  if (!config.enabled) return engine
+  const engine = new OpsPilotEngine(config, ctx.get('dshMask'))
+  if (!config.enabled) return
 
   ctx.on?.('tools/pre-execute', async (exec, next) => {
     if (exec.name === 'ops_exec_guarded' && config.readOnly) {
@@ -107,8 +104,7 @@ export async function apply(ctx: OpsPilotContext, rawConfig: Partial<OpsPilotCon
     return next()
   })
 
-  const registerAll = () => { for (const tool of createTools(engine, config, ctx.approval)) ctx.tools.register(tool) }
+  const registerAll = () => { for (const tool of createTools(engine, config, ctx.get('approval'))) ctx.tools.register(tool) }
   if (typeof ctx.effect === 'function') ctx.effect(() => { registerAll(); return () => {} })
   else registerAll()
-  return engine
 }
