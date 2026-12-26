@@ -10,16 +10,17 @@ DeepSeek Harness `>=0.4.0-alpha.1 <0.5.0-0` · Node `>=24.9.0 <25` · 只读优�
 
 ## 简介
 
-`dsh-ops-pilot`（Cordis Row ID：`perrylink-ops-pilot`）是面向 Docker、Compose、Kubernetes 与 SSH 的 DeepSeek Harness 只读优先 SRE 诊断与受控运维插件。插件原生支持 Windows Docker 命名管道 `//./pipe/docker_engine`，内置 Kubernetes 命名空间白名单、日志行数/字节双上限自动脱敏、三层只读防绕过保护以及经 `dsh-keyseam` 注入凭据与 Fail-Closed `ctx.approval` 的受控执行入口。
+`dsh-ops-pilot`是面向 Docker、Compose、Kubernetes 与 SSH 的 DeepSeek Harness 只读优先 SRE 诊断与受控运维插件。插件原生支持 Windows Docker 命名管道 `//./pipe/docker_engine`，内置 Kubernetes 命名空间白名单、日志行数/字节双上限自动脱敏、三层只读防绕过保护以及经 `dsh-keyseam` 注入凭据与 Fail-Closed `ctx.approval` 的受控执行入口。
 
-> **运维安全边界声明**：默认 `readOnly: true` 仅暴露 6 个只读诊断工具并隐藏 `ops_exec_guarded`；无论是否开启写模式，均硬拦截 `kubectl exec/delete/apply`、`docker run --privileged` 及 SSH 管道/重定向绕过。
+> **使用前说明（无独立界面 / 无斜杠命令）**：本插件通过模型工具工作，凭据由 `dsh-keyseam` 注入。默认 `readOnly: true` 仅暴露 6 个只读诊断工具并隐藏 `ops_exec_guarded`，K8s 命名空间白名单默认仅放行 `["default"]`；无论是否开启写模式，均硬拦截 `kubectl exec/delete/apply`、`docker run --privileged` 及 SSH 管道/重定向绕过。
 
 ## 快速上手
 
 1. 安装插件：
 
 ```bash
-dsh plugin --profile <profile> add dsh-ops-pilot
+dsh plugin --profile <name> add dsh-ops-pilot
+# 将 <name> 替换为 desktop 或 web
 ```
 
 2. 在 Profile 中挂载 `cordis.patch.yml`（默认 `readOnly: true`）：
@@ -37,12 +38,12 @@ dsh plugin --profile <profile> add dsh-ops-pilot
         maxSummaryBytes: 8192
 ```
 
-3. 调用 `ops_list_targets` 列出已接入的 Docker/K8s/SSH 目标，再使用 `ops_inspect_container`、`ops_tail_logs`、`ops_k8s_get`、`ops_k8s_events` 或 `ops_ssh_readonly` 排查线上故障。
+3. **装完后第一句试试**：`列出当前可用的 Docker/K8s/SSH 运维目标并查看默认命名空间最近的异常事件`（调用 `ops_list_targets`、`ops_k8s_events` 等只读诊断工具）。
 
 ## 核心能力
 
-- **Windows 一等公民（G7）**：自动兼容 Windows Docker 命名管道 `//./pipe/docker_engine` 与类 Unix Socket。
-- **三层只读防绕过（G5）**：默认隐藏 `ops_exec_guarded`；在 Handler 与 `tools/pre-execute` 层严禁 `kubectl exec/delete/apply`、`docker run --privileged` 以及 SSH 管道/重定向绕过。
+- **Windows 原生兼容**：自动兼容 Windows Docker 命名管道 `//./pipe/docker_engine` 与类 Unix Socket。
+- **三层只读防绕过**：默认隐藏 `ops_exec_guarded`；在 Handler 与 `tools/pre-execute` 层严禁 `kubectl exec/delete/apply`、`docker run --privileged` 以及 SSH 管道/重定向绕过。
 - **命名空间白名单与日志双上限脱敏**：通过 `allowedNamespaces` 锁定可查询的 K8s 命名空间；`ops_tail_logs` 强制执行 `maxLogLines` 与字节双上限并对敏感字段脱敏。
 - **零明文凭据注入**：SSH 与集群认证统一由 `dsh-keyseam`（`perrylinkSecret`）在宿主侧注入。
 

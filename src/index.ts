@@ -9,6 +9,7 @@ import {
 } from './contracts.js'
 import { OpsPilotEngine } from './core.js'
 import { capAndMaskLogs } from './guards.js'
+import { formatSetupHintText, toStructuredSetupHint, type SetupHintPayload } from './internal/setup-hint.js'
 
 export * from './contracts.js'
 export * from './core.js'
@@ -41,8 +42,26 @@ export function createTools(engine: OpsPilotEngine, config: OpsPilotConfig, appr
     name: 'ops_list_targets',
     description: 'List Docker, Kubernetes, and SSH targets with Windows Named Pipe auto-detection.',
     parameters: {},
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { targets: unknown[] }) => text(`${v.targets.length} target(s).`) },
-    async execute() { return { targets: engine.listTargets() } },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_a, v: { targets: unknown[]; setupHint?: SetupHintPayload }) =>
+        text(v.targets.length > 0 ? `${v.targets.length} target(s).` : (v.setupHint ? formatSetupHintText(v.setupHint) : '0 target(s).')),
+    },
+    async execute() {
+      const targets = engine.listTargets()
+      if (targets.length === 0) {
+        return {
+          targets,
+          setupHint: toStructuredSetupHint({
+            code: 'E_OPS_NO_TARGETS',
+            summary: '尚未检测到任何 Docker / Kubernetes / SSH 运维目标。',
+            nextAction: '在 dsh-ops-pilot 配置中添加目标环境，SSH/远程集群请配合 dsh-keyseam 绑定凭据。',
+            yamlSnippet: 'dsh plugin --profile <name> add dsh-keyseam',
+          }),
+        }
+      }
+      return { targets }
+    },
   })
   const inspectContainer = defineTool({
     name: 'ops_inspect_container',
@@ -99,7 +118,15 @@ export async function apply(ctx: OpsPilotContext, rawConfig: Partial<OpsPilotCon
 
   ctx.on?.('tools/pre-execute', async (exec, next) => {
     if (exec.name === 'ops_exec_guarded' && config.readOnly) {
-      throw new OpsPilotError('E_OPS_PREEXEC_BLOCKED', 'tools/pre-execute blocked ops_exec_guarded in readOnly mode')
+      throw new OpsPilotError(
+        'E_OPS_PREEXEC_BLOCKED',
+        formatSetupHintText({
+          code: 'E_OPS_PREEXEC_BLOCKED',
+          summary: 'tools/pre-execute blocked ops_exec_guarded in readOnly mode.',
+          nextAction: '在 dsh-ops-pilot 配置中设置 readOnly: false 并确保已启用审批网关后再执行受控运维命令。',
+          yamlSnippet: 'config:\n  readOnly: false',
+        }),
+      )
     }
     return next()
   })

@@ -10,7 +10,7 @@ DeepSeek Harness `>=0.4.0-alpha.1 <0.5.0-0` · Node `>=24.9.0 <25` · Read-only-
 
 ## Overview
 
-`dsh-ops-pilot` (Cordis Row ID: `perrylink-ops-pilot`) is a read-only-first SRE diagnostics and guarded operations plugin for Docker, Compose, Kubernetes, and SSH in DeepSeek Harness. It supports Windows Docker Named Pipe `//./pipe/docker_engine` out of the box, enforces Kubernetes namespace allowlists, caps and masks container logs, injects credentials via `dsh-keyseam`, and protects guarded execution behind 3-layer anti-bypass rules and Fail-Closed `ctx.approval`.
+`dsh-ops-pilot` is a read-only-first SRE diagnostics and guarded operations plugin for Docker, Compose, Kubernetes, and SSH in DeepSeek Harness. It supports Windows Docker Named Pipe `//./pipe/docker_engine` out of the box, enforces Kubernetes namespace allowlists, caps and masks container logs, injects credentials via `dsh-keyseam`, and protects guarded execution behind 3-layer anti-bypass rules and Fail-Closed `ctx.approval`.
 
 > **Operations Safety Boundary Notice**: Defaults to `readOnly: true`, exposing only 6 read-only diagnostic tools while hiding `ops_exec_guarded`. Regardless of mode, `kubectl exec/delete/apply`, `docker run --privileged`, and SSH pipe/redirection bypasses are strictly blocked.
 
@@ -41,8 +41,8 @@ dsh plugin --profile <profile> add dsh-ops-pilot
 
 ## Core Capabilities
 
-- **Windows first-class support (G7)**: Automatically handles Windows Docker Named Pipe `//./pipe/docker_engine` alongside Unix sockets.
-- **Three-layer read-only anti-bypass (G5)**: Hides `ops_exec_guarded` by default and blocks `kubectl exec/delete/apply`, `docker run --privileged`, and SSH pipes/redirections at both handler and `tools/pre-execute` layers.
+- **Windows first-class support**: Automatically handles Windows Docker Named Pipe `//./pipe/docker_engine` alongside Unix sockets.
+- **Three-layer read-only anti-bypass**: Hides `ops_exec_guarded` by default and blocks `kubectl exec/delete/apply`, `docker run --privileged`, and SSH pipes/redirections at both handler and `tools/pre-execute` layers.
 - **Namespace allowlists & masked log caps**: Restricts Kubernetes queries to `allowedNamespaces` and enforces both `maxLogLines` and byte caps with secret redaction in `ops_tail_logs`.
 - **Host-side credential injection**: Uses `dsh-keyseam` (`perrylinkSecret`) for SSH and cluster credentials without plaintext exposure.
 
