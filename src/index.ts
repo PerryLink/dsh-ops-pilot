@@ -22,6 +22,7 @@ function defineTool<S extends ParameterSchemaSpec, R>(options: {
   description: string
   parameters: S
   output: { schema: ValueSchemaSpec; render: (args: InferArgs<S>, value: any) => TextBlock[] }
+  isConcurrencySafe?: (args: InferArgs<S>) => boolean
   execute: (args: InferArgs<S>, exec?: any) => Promise<R>
 }): ToolDefinition {
   return baseDefineTool(options as never)
@@ -37,16 +38,60 @@ export interface OpsPilotContext extends Context {
 
 const text = (v: string) => [{ type: 'text' as const, text: capAndMaskLogs([v], 200, 8192) }]
 
+const SETUP_HINT_SCHEMA: ValueSchemaSpec = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    code: { type: 'string', required: true },
+    summary: { type: 'string', required: true },
+    nextAction: { type: 'string', required: true },
+    yamlSnippet: { type: 'string' },
+  },
+}
+
+const K8S_READ_SCHEMA: ValueSchemaSpec = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    namespace: { type: 'string', required: true },
+    resource: { type: 'string', required: true },
+    verb: { type: 'string', required: true },
+    readOnly: { type: 'boolean', required: true },
+  },
+}
+
 export function createTools(engine: OpsPilotEngine, config: OpsPilotConfig, approval?: ApprovalGate) {
   const listTargets = defineTool({
     name: 'ops_list_targets',
     description: 'List Docker, Kubernetes, and SSH targets with Windows Named Pipe auto-detection.',
     parameters: {},
     output: {
-      schema: { type: 'object', additionalProperties: true },
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          targets: {
+            type: 'array',
+            required: true,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                id: { type: 'string', required: true },
+                kind: { type: 'string', required: true },
+                endpoint: { type: 'string', required: true },
+                readOnly: { type: 'boolean', required: true },
+                secretRef: { type: 'string' },
+              },
+            },
+          },
+          setupHint: SETUP_HINT_SCHEMA,
+        },
+      },
       render: (_a, v: { targets: unknown[]; setupHint?: SetupHintPayload }) =>
         text(v.targets.length > 0 ? `${v.targets.length} target(s).` : (v.setupHint ? formatSetupHintText(v.setupHint) : '0 target(s).')),
     },
+    isConcurrencySafe: () => true,
     async execute() {
       const targets = engine.listTargets()
       if (targets.length === 0) {
@@ -67,42 +112,91 @@ export function createTools(engine: OpsPilotEngine, config: OpsPilotConfig, appr
     name: 'ops_inspect_container',
     description: 'Read-only container metadata inspection.',
     parameters: { containerId: { type: 'string', required: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { containerId: string }) => text(`Inspected ${v.containerId}`) },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          endpoint: { type: 'string', required: true },
+          containerId: { type: 'string', required: true },
+          mode: { type: 'string', required: true },
+        },
+      },
+      render: (_a, v: { containerId: string }) => text(`Inspected ${v.containerId}`),
+    },
+    isConcurrencySafe: () => true,
     async execute(args) { return engine.inspectContainer(args.containerId) },
   })
   const tailLogs = defineTool({
     name: 'ops_tail_logs',
     description: 'Tail container logs with line/byte caps and automatic secret masking.',
     parameters: { containerId: { type: 'string', required: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { output: string }) => text(v.output) },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          containerId: { type: 'string', required: true },
+          maxLines: { type: 'number', required: true },
+          output: { type: 'string', required: true },
+        },
+      },
+      render: (_a, v: { output: string }) => text(v.output),
+    },
+    isConcurrencySafe: () => true,
     async execute(args) { return engine.tailLogs(args.containerId) },
   })
   const k8sGet = defineTool({
     name: 'ops_k8s_get',
     description: 'Read-only Kubernetes resource get restricted to allowedNamespaces.',
     parameters: { namespace: { type: 'string', required: true }, resource: { type: 'string', required: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { namespace: string; resource: string }) => text(`k8s get ${v.resource} -n ${v.namespace}`) },
+    output: { schema: K8S_READ_SCHEMA, render: (_a, v: { namespace: string; resource: string }) => text(`k8s get ${v.resource} -n ${v.namespace}`) },
+    isConcurrencySafe: () => true,
     async execute(args) { return engine.k8sGet(args.namespace, args.resource) },
   })
   const k8sEvents = defineTool({
     name: 'ops_k8s_events',
     description: 'Read-only Kubernetes namespace events restricted to allowedNamespaces.',
     parameters: { namespace: { type: 'string', required: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { namespace: string }) => text(`k8s events -n ${v.namespace}`) },
+    output: { schema: K8S_READ_SCHEMA, render: (_a, v: { namespace: string }) => text(`k8s events -n ${v.namespace}`) },
+    isConcurrencySafe: () => true,
     async execute(args) { return engine.k8sEvents(args.namespace) },
   })
   const sshReadOnly = defineTool({
     name: 'ops_ssh_readonly',
     description: 'Run a single allowlisted read-only diagnostic command over SSH (pipes/redirects blocked).',
     parameters: { targetId: { type: 'string', required: true }, command: { type: 'string', required: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { command: string }) => text(`SSH ro: ${v.command}`) },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          targetId: { type: 'string', required: true },
+          command: { type: 'string', required: true },
+          readOnly: { type: 'boolean', required: true },
+        },
+      },
+      render: (_a, v: { command: string }) => text(`SSH ro: ${v.command}`),
+    },
+    isConcurrencySafe: () => true,
     async execute(args) { return engine.sshReadOnly(args.targetId, args.command) },
   })
   const execGuarded = defineTool({
     name: 'ops_exec_guarded',
     description: 'Optional guarded ops execution (hidden in readOnly mode; requires Fail-Closed ctx.approval).',
     parameters: { targetId: { type: 'string', required: true }, command: { type: 'string', required: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { targetId: string }) => text(`Executed on ${v.targetId}`) },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          targetId: { type: 'string', required: true },
+          command: { type: 'string', required: true },
+          approved: { type: 'boolean', required: true },
+        },
+      },
+      render: (_a, v: { targetId: string }) => text(`Executed on ${v.targetId}`),
+    },
     async execute(args) { return engine.execGuarded(args.targetId, args.command, approval) },
   })
 
@@ -112,11 +206,14 @@ export function createTools(engine: OpsPilotEngine, config: OpsPilotConfig, appr
 }
 
 export async function apply(ctx: OpsPilotContext, rawConfig: Partial<OpsPilotConfig> = {}): Promise<void> {
+  const fiber = (ctx as { fiber?: { isDisposed?: boolean; signal?: AbortSignal } }).fiber
+  if (fiber?.isDisposed || fiber?.signal?.aborted) return
   const config: OpsPilotConfig = { ...DEFAULT_OPS_PILOT_CONFIG, ...rawConfig }
   const engine = new OpsPilotEngine(config, ctx.get('dshMask'))
   if (!config.enabled) return
 
   ctx.on?.('tools/pre-execute', async (exec, next) => {
+    if (fiber?.isDisposed || fiber?.signal?.aborted) return next()
     if (exec.name === 'ops_exec_guarded' && config.readOnly) {
       throw new OpsPilotError(
         'E_OPS_PREEXEC_BLOCKED',
