@@ -10,6 +10,7 @@ import {
 import { OpsPilotEngine } from './core.js'
 import { capAndMaskLogs } from './guards.js'
 import { formatSetupHintText, toStructuredSetupHint, type SetupHintPayload } from './internal/setup-hint.js'
+import { isFiberLive } from '@perrylink/dsh-core/runtime/lifecycle'
 
 export * from './contracts.js'
 export * from './core.js'
@@ -206,8 +207,8 @@ export function createTools(engine: OpsPilotEngine, config: OpsPilotConfig, appr
 }
 
 export async function apply(ctx: OpsPilotContext, rawConfig: Partial<OpsPilotConfig> = {}): Promise<void> {
+  if (!isFiberLive(ctx)) return
   const fiber = (ctx as { fiber?: { isDisposed?: boolean; signal?: AbortSignal } }).fiber
-  if (fiber?.isDisposed || fiber?.signal?.aborted) return
   const config: OpsPilotConfig = { ...DEFAULT_OPS_PILOT_CONFIG, ...rawConfig }
   const engine = new OpsPilotEngine(config, ctx.get('dshMask'))
   if (!config.enabled) return
