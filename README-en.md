@@ -1,114 +1,65 @@
+<div align="center">
+
 # dsh-ops-pilot
 
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) [![DSH plugin](https://img.shields.io/badge/dsh--plugin-✅-green)](https://github.com/topics/dsh-plugin)
+**Read-only container & cluster troubleshooting copilot (Docker / Compose / Kubernetes / SSH) for DSH: redacted log tailing, namespace isolation, and Fail-Closed guarded execution**
 
-[中文](README.md)
+> Built for Digital Staff Hub (DSH) `0.3.x / 0.4.x` · Node `^24.22.3 || >=26.13.1` · Cordis ID `perrylink-ops-pilot`
 
-<!-- automd:compat -->
-DeepSeek Harness `>=0.4.0-rc.1 <0.5.0-0` · Node `>=24.9.0 <25 || >=26.13.1` · Read-only-first Docker / Kubernetes / SSH SRE diagnostics pilot
-<!-- automd:compat -->
+[简体中文](README.md) · **English** · [繁體中文](README-zh-TW.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · [हिन्दी](README-hi.md) · [Español](README-es.md) · [Português](README-pt.md) · [Français](README-fr.md) · [Deutsch](README-de.md) · [Русский](README-ru.md)
 
-## Overview
+</div>
 
-`dsh-ops-pilot` is a read-only-first SRE diagnostics and guarded operations plugin for Docker, Compose, Kubernetes, and SSH in DeepSeek Harness. It supports Windows Docker Named Pipe `//./pipe/docker_engine` out of the box, enforces Kubernetes namespace allowlists, caps and masks container logs, injects credentials via `dsh-keyseam`, and protects guarded execution behind 3-layer anti-bypass rules and Fail-Closed `ctx.approval`.
+## Highlights
 
-> **Operations Safety Boundary Notice**: Defaults to `readOnly: true`, exposing only 6 read-only diagnostic tools while hiding `ops_exec_guarded`. Regardless of mode, `kubectl exec/delete/apply`, `docker run --privileged`, and SSH pipe/redirection bypasses are strictly blocked.
+- **Multi-Runtime Read-Only Inspection**: Covers Docker (including Windows `//./pipe/docker_engine`), Docker Compose, Kubernetes, and SSH target discovery and health checks.
+- **3-Layer Read-Only Default**: Defaults to `readOnly: true`, exposing only 6 read-only diagnostic tools; `ops_exec_guarded` remains hidden until write mode is enabled and still requires Fail-Closed `ctx.approval`.
+- **Namespace Isolation & Hard Command Blocks**: Kubernetes reads are restricted to `allowedNamespaces`; even in guarded execution mode, `kubectl exec/delete/apply` and `docker run --privileged` are permanently blocked.
+- **Bounded Redacted Logs & Secret Isolation**: `ops_tail_logs` enforces `maxLogLines` and `maxSummaryBytes` (`8192` bytes) with automatic secret redaction, while read-only SSH uses `dsh-keyseam` and blocks pipes and redirections.
 
 ## Quick Start
 
-1. Install the plugin:
+Install the plugin into your DSH profile:
 
 ```bash
-dsh plugin --profile <profile> add dsh-ops-pilot
+dsh plugin --profile <name> add dsh-ops-pilot
 ```
 
-2. Mount `cordis.patch.yml` in your profile (defaults to `readOnly: true`):
+Start immediately in read-only mode using `ops_list_targets`, `ops_inspect_container`, and `ops_tail_logs`.
 
-```yaml
-- insert:
-    - id: perrylink-ops-pilot
-      name: 'dsh-ops-pilot'
-      config:
-        enabled: true
-        readOnly: true
-        allowedNamespaces:
-          - default
-        maxLogLines: 200
-        maxSummaryBytes: 8192
-```
+## Built-in Tools
 
-3. Use `ops_list_targets` to enumerate configured Docker/K8s/SSH targets, then inspect incidents with `ops_inspect_container`, `ops_tail_logs`, `ops_k8s_get`, `ops_k8s_events`, and `ops_ssh_readonly`.
-
-## Core Capabilities
-
-- **Windows first-class support**: Automatically handles Windows Docker Named Pipe `//./pipe/docker_engine` alongside Unix sockets.
-- **Three-layer read-only anti-bypass**: Hides `ops_exec_guarded` by default and blocks `kubectl exec/delete/apply`, `docker run --privileged`, and SSH pipes/redirections at both handler and `tools/pre-execute` layers.
-- **Namespace allowlists & masked log caps**: Restricts Kubernetes queries to `allowedNamespaces` and enforces both `maxLogLines` and byte caps with secret redaction in `ops_tail_logs`.
-- **Host-side credential injection**: Uses `dsh-keyseam` (`perrylinkSecret`) for SSH and cluster credentials without plaintext exposure.
-
-## How It Works
-
-1. Incoming diagnostic calls pass namespace allowlist checks, anti-bypass lexical validation, and `tools/pre-execute` hooks.
-2. Read-only tools query Docker pipes/sockets, Kubernetes read APIs, or restricted SSH channels with `dsh-keyseam` auth, masking secrets and bounding output to `maxLogLines` and `maxSummaryBytes`.
-3. `ops_exec_guarded` is exposed only when `readOnly: false` and still requires Fail-Closed `ctx.approval` for every invocation.
-
-## Commands, Tools & UI
-
-This plugin defines 7 tools (6 read-only exposed by default under `readOnly: true`) and provides no standalone web UI or CLI subcommands:
-
-| Tool | Default Visibility | Purpose |
-| :--- | :--- | :--- |
-| `ops_list_targets` | Exposed (read-only) | List configured Docker, Compose, K8s, and SSH targets |
-| `ops_inspect_container` | Exposed (read-only) | Inspect container state and redacted configuration metadata |
-| `ops_tail_logs` | Exposed (read-only) | Fetch masked container/pod logs within line and byte caps |
-| `ops_k8s_get` | Exposed (read-only) | Query Kubernetes resources within `allowedNamespaces` |
-| `ops_k8s_events` | Exposed (read-only) | Inspect Kubernetes warning and scheduling events |
-| `ops_ssh_readonly` | Exposed (read-only) | Run restricted read-only SSH diagnostics (no pipes/redirections) |
-| `ops_exec_guarded` | Hidden (write + approval) | Execute guarded operations behind Fail-Closed `ctx.approval` |
+| Tool | Default (`readOnly: true`) | Purpose |
+| --- | --- | --- |
+| `ops_list_targets` | Exposed (read-only) | List Docker (including Windows named pipe), Compose, Kubernetes, and SSH targets. |
+| `ops_inspect_container` | Exposed (read-only) | Inspect container status, port mappings, resource usage, and masked config metadata. |
+| `ops_tail_logs` | Exposed (read-only) | Tail service logs bounded by `maxLogLines` and `maxSummaryBytes` with auto-redaction. |
+| `ops_k8s_get` | Exposed (read-only) | Query read-only Kubernetes resources within `allowedNamespaces`. |
+| `ops_k8s_events` | Exposed (read-only) | Retrieve Kubernetes alerts and scheduling events in allowed namespaces. |
+| `ops_ssh_readonly` | Exposed (read-only) | Run read-only SSH diagnostics via `dsh-keyseam`, blocking pipes and redirections. |
+| `ops_exec_guarded` | Hidden (write mode + approval) | Requires `readOnly: false` and Fail-Closed `ctx.approval`; still hard-blocks `kubectl exec/delete/apply` and `docker run --privileged`. |
 
 ## Configuration
 
-Key options: `enabled`, `readOnly` (default `true`), `allowedNamespaces` (default `["default"]`), `maxLogLines` (default `200`), and `maxSummaryBytes` (default `8192`).
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | `boolean` | `true` | Enable or disable the `dsh-ops-pilot` plugin. |
+| `readOnly` | `boolean` | `true` | 3-layer read-only default; exposes only the 6 read-only tools when `true`. |
+| `allowedNamespaces` | `string[]` | `["default"]` | Allowlist of Kubernetes namespaces permitted for inspection. |
+| `maxLogLines` | `number` | `200` | Maximum number of log lines returned per `ops_tail_logs` call. |
+| `maxSummaryBytes` | `number` | `8192` | Maximum byte budget for tool summaries returned to the model (G8). |
 
-See [Configuration & Tool Reference](docs/configuration.md) for full details.
+See [docs/configuration.md](docs/configuration.md) for full details.
 
-## Security Boundaries, Permissions & Known Limitations
+## Ecosystem & Security Boundary
 
-- **Declared permissions**: `ops:docker-readonly`, `ops:k8s-readonly`, `ops:ssh-readonly`, `credentials:secret-seam`, `approval:ops-exec`.
-- **Hard command blocks**: Always blocks `kubectl exec/delete/apply`, `docker run --privileged`, and SSH pipe/redirection chaining.
-- **Context budget protection**: Output is bounded by `maxLogLines` and `maxSummaryBytes` to prevent log floods from exhausting model context.
-
-## Compatibility
-
-- **DeepSeek Harness**: `>=0.4.0-rc.1 <0.5.0-0`
-- **Node.js**: `>=24.9.0 <25 || >=26.13.1`
-- **Package manager**: `pnpm@11.28.5`
-
-## Extensions & Advanced Usage
-
-- **Tighten production namespaces**: Restrict `allowedNamespaces` to non-sensitive diagnostic namespaces and keep `readOnly: true` in production profiles.
-- **Combine with pre-release governance**: Pair with `dsh-iac` and `dsh-sbom` to cover both pre-deploy plan reviews and live SRE triage.
-
-## FAQ
-
-**Does Windows Docker Desktop require custom socket configuration?**
-No—`dsh-ops-pilot` detects and connects to the Windows Docker Named Pipe `//./pipe/docker_engine` automatically.
-
-**Can `ops_ssh_readonly` run compound commands with `|` or `>`?**
-No. Pipes and redirections are explicitly blocked to prevent read-only diagnostics from being chained into mutations or exfiltration.
-
-## Ecosystem & Interoperability
-
-`dsh-ops-pilot` is part of the [PerryLink](https://github.com/PerryLink) DeepSeek Harness plugin family alongside `dsh-keyseam`, `dsh-iac`, `dsh-sbom`, and `dsh-policylens`.
+- **Zero-Plaintext Credentials & Shell Hygiene**: SSH keys and host auth stay isolated host-side via `dsh-keyseam`; read-only SSH rejects pipes, redirections, and chained shell commands.
+- **Fail-Closed Approval & Hard Guardrails**: Any unavailable or rejected approval immediately aborts `ops_exec_guarded`, and destructive cluster or privileged container commands remain hard-blocked in code.
 
 ## Development & License
-
-Run the full local verification suite (typecheck, tests, and G1–G8 static gate):
 
 ```bash
 pnpm run check
 ```
 
-Licensed under [Apache-2.0](LICENSE).
-
-<!-- automd:footer -->
+Runs typecheck, build, unit tests, `G1–G8` gates, and 11-language README sync checks. See [docs/MARKET-en.md](docs/MARKET-en.md) and [LICENSE](LICENSE).

@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Ops Pilot",
-    "description": "Read-only-first Docker/Kubernetes/SSH SRE diagnostics with Windows Named Pipe support and 3-layer command anti-bypass."
+    "description": "Read-only-first Docker/Kubernetes/SSH SRE diagnostics with Windows Named Pipe support and 3-layer command anti-bypass.",
+    "detail": "docs/MARKET-en.md"
   }
 }
