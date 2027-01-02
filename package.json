@@ -1,6 +1,6 @@
 {
   "name": "dsh-ops-pilot",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Read-only-first Docker, Compose, Kubernetes, and SSH operations diagnostics pilot for DeepSeek Harness: Windows Named Pipe //./pipe/docker_engine support, K8s namespace allowlists, masked log caps, and 3-layer command anti-bypass.",
   "type": "module",
   "main": "./lib/index.js",
